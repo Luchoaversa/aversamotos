@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taller de Motos</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#05070d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="adminstrip" id="adminStrip" hidden>Modo administrador <button id="logoutBtn">Salir</button></div>
+
+<header class="top">
+  <button class="burger" id="burger" aria-label="Abrir menú"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <a class="brand" href="#inicio"><span class="bolt">⚡</span><span id="brandName">TALLER</span></a>
+  <nav id="nav">
+    <button class="close" id="closeNav" aria-label="Cerrar">✕</button>
+    <a href="#inicio" data-v="inicio">Inicio</a>
+    <a href="#turnos" data-v="turnos">Turnos</a>
+    <a href="#presupuestos" data-v="presupuestos">Presupuestos</a>
+    <a href="#nosotros" data-v="nosotros">Quiénes somos</a>
+    <a href="#" id="igLink" target="_blank" rel="noopener" class="ig">Instagram ↗</a>
+  </nav>
+</header>
+<div class="scrim" id="scrim"></div>
+
+<main>
+  <!-- INICIO -->
+  <section class="view" id="v-inicio">
+    <div class="hero">
+      <p class="kicker">Mecánica de motos</p>
+      <h1>Tu moto,<br><em>lista en el día.</em></h1>
+      <p class="lead">Reservá tu turno online, calculá tu presupuesto y retirala el mismo día.</p>
+      <div class="row"><a class="btn blue" href="#turnos">Sacar turno</a><a class="btn white" href="#presupuestos">Calcular presupuesto</a></div>
+    </div>
+
+    <div class="wrap">
+      <div class="head"><h2>Promos</h2><button class="btn ghost sm adm" data-edit hidden>✎ Editar contenido</button></div>
+      <div class="promos" id="promos"></div>
+
+      <h2>Trabajos recientes</h2>
