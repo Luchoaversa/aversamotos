@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Taller de Motos</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect width=%27100%27 height=%27100%27 rx=%2722%27 fill=%27%23e11d2e%27/%3E%3Ctext x=%2750%27 y=%2774%27 font-size=%2770%27 font-weight=%27900%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27Impact,sans-serif%27%3EA%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="media/logo.png">
+<link rel="apple-touch-icon" href="media/logo.png">
 <meta name="theme-color" content="#0b0b0c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,6 +17,7 @@
 <!-- ACCESO: usuario y contraseña -->
 <div id="authScreen" hidden>
   <div class="auth-box">
+    <button type="button" class="auth-x" id="authClose" aria-label="Cerrar">✕</button>
     <div class="auth-brand"><img class="logo" src="media/logo.png" alt=""><span id="authBrand">TALLER</span></div>
     <h1 id="authTitle">Tus turnos.<br>Tu moto.</h1>
     <p class="mut" id="authSub">Iniciá sesión para sacar y ver tus turnos.</p>
@@ -93,7 +95,7 @@
     <div class="wrap">
       <h2>Presupuestos</h2>
       <div class="card glow">
-        <h3>¿Qué le pasa a tu moto?</h3>
+        <div class="head"><h3>¿Qué le pasa a tu moto?</h3><button class="btn ghost sm adm" data-edit="sintomas" hidden>✎ Editar síntomas</button></div>
         <p class="mut">Tocá los síntomas que notás y te damos un estimado al instante.</p>
         <div class="sym" id="sym"></div>
         <div class="total" id="total"></div>
