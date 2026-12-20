@@ -252,3 +252,22 @@ footer{display:flex;flex-direction:column;align-items:center}
 /* editor de síntomas: nombre + desde/hasta */
 .syr{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px;display:grid;gap:10px}
 .syp2{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
+
+/* se nota si hay sesión iniciada y en qué pantalla de acceso estás */
+.mepill{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:.85rem;white-space:nowrap}
+.mepill.in{border-color:#1f6b3a;color:#7ee2a0;cursor:default}
+.mepill.out{background:var(--blue);border-color:var(--blue);color:#fff}
+.auth-tabs{display:flex;gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:999px;margin-bottom:22px}
+.auth-tabs button{flex:1;padding:10px 12px;border-radius:999px;font-weight:600;color:var(--mut)}
+.auth-tabs button.on{background:var(--blue);color:#fff}
+
+/* modo registro: pantalla verde + etiqueta, para que se note que cambiaste */
+@keyframes pop{from{transform:scale(.97);opacity:.5}to{transform:none;opacity:1}}
+.auth-box.pop{animation:pop .3s ease}
+.auth-badge{display:inline-block;background:#16a34a;color:#fff;font-weight:700;font-size:.8rem;letter-spacing:1px;text-transform:uppercase;padding:6px 14px;border-radius:999px;margin-bottom:14px}
+#authScreen.reg{background:radial-gradient(60% 50% at 70% 10%,rgba(22,163,74,.38),transparent 70%),var(--bg)}
+#authScreen.reg .auth-tabs button.on{background:#16a34a}
+#authScreen.reg #authSubmit{background:#16a34a}
+#authScreen.reg .link{color:#6ee7a0}
+
+.who{display:none}
