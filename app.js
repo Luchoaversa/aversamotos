@@ -36,7 +36,7 @@ const D = {
     { t: 'Regulación de válvulas', d: 'Zanella ZB 110' }
   ],
   horarios: ['Lunes a viernes: 9:00 a 13:00 y 16:00 a 20:00', 'Sábados: 9:00 a 13:00', 'Domingos: cerrado'],
-  nosotros: 'Aversa Motos es un taller familiar de Dolores que abrió sus puertas en 1992. Mi papá, Guillermo Aversa, arregla motos desde chico y atiende cada una como si fuera suya: la revisa, te explica qué le pasa y te dice qué conviene hacer.\n\nTrabajamos con motos de uso diario y de fin de semana: service, frenos, transmisión, electricidad, carburación e inyección, y reparación de motor.\n\nLa mayoría de los trabajos se entregan en el día. Si hay que abrir el motor, te avisamos antes y coordinamos los tiempos.',
+  nosotros: 'Aversa Motos es un taller familiar de Dolores que abrió sus puertas en 1992. \n\n La mayoría de los trabajos se entregan en el día. Si hay que abrir el motor, te avisamos antes y coordinamos los tiempos.',
   hacemos: ['Service y mantenimiento', 'Frenos', 'Cadena y transmisión', 'Electricidad y batería', 'Carburador e inyección', 'Embrague y motor', 'Cubiertas', 'Diagnóstico'],
   como: [{ t: 'Diagnóstico claro', d: 'Revisamos la moto y te explicamos qué tiene, sin vueltas.' }, { t: 'Precio antes de empezar', d: 'Calculá tu presupuesto online. Si hay que abrir el motor, te avisamos antes.' }, { t: 'Entrega en el día', d: 'La mayoría de los trabajos están listos el mismo día.' }],
   foto: '',
@@ -171,7 +171,9 @@ function render() {
   $('#igLink').href = $('#igBtn').href = CFG.instagram; $('#waBubble').href = wa('Hola! Quería consultar por mi moto.');
   $('#addr').textContent = CFG.direccion; $('#foot').textContent = `© ${new Date().getFullYear()} ${CFG.nombre}`;
   $$('.adm').forEach(b => b.hidden = !S.admin);
-  $('#navLogout').textContent = S.user ? 'Cerrar sesión' : 'Iniciar sesión / Registrarme';
+  $('#navLogout').hidden = !S.user;
+  const mp = $('#mePill'); mp.className = 'mepill ' + (S.user ? 'in' : 'out');
+  mp.textContent = S.user ? (S.admin ? '👑 Admin' : '👤 ' + (S.user.displayName || S.user.email).split(/[ @]/)[0]) : 'Ingresar';
   $('#who').textContent = S.user ? (S.admin ? '👑 Admin' : (S.user.displayName || S.user.email).split(/[ @]/)[0]) : '';
   if (!$('#map1').firstChild) $('#map1').innerHTML = map;
   $('#addr2').textContent = CFG.direccion; $('#goBtn').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(CFG.direccion); $('#waBtn2').href = wa('Hola! Quería consultar por mi moto.');
@@ -273,7 +275,9 @@ $('#addSrv').onclick = () => { if (!S.admin) return; S.cfg.servicios.push({ id: 
 // ---------- Acceso: cada persona con su usuario y contraseña ----------
 let modoReg = false;
 function authMode(reg) {
-  modoReg = reg; $('#authNameWrap').hidden = !reg; $('#authName').required = reg;
+  modoReg = reg; $('#authScreen').classList.toggle('reg', reg); $('#authBadge').hidden = !reg;
+  { const b = $('.auth-box'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+  $('#tabLogin').classList.toggle('on', !reg); $('#tabReg').classList.toggle('on', reg); $('#authNameWrap').hidden = !reg; $('#authName').required = reg;
   $('#authTitle').innerHTML = reg ? 'Creá tu<br>cuenta.' : 'Tus turnos.<br>Tu moto.';
   $('#authSub').textContent = reg ? 'Registrate para sacar y administrar tus turnos.' : 'Iniciá sesión para sacar y ver tus turnos.';
   $('#authSubmit').textContent = reg ? 'Crear cuenta' : 'Iniciar sesión';
@@ -282,8 +286,10 @@ function authMode(reg) {
 }
 const AERR = { 'auth/invalid-credential': 'Email o contraseña incorrectos.', 'auth/wrong-password': 'Email o contraseña incorrectos.', 'auth/user-not-found': 'Email o contraseña incorrectos.', 'auth/email-already-in-use': 'Ese email ya tiene una cuenta. Iniciá sesión.', 'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.', 'auth/invalid-email': 'El email no es válido.', 'auth/too-many-requests': 'Demasiados intentos. Probá más tarde.', 'auth/network-request-failed': 'Sin conexión a internet.', 'auth/operation-not-allowed': 'Falta activar Correo/Contraseña en Firebase.', 'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase.' };
 $('#authToggle').onclick = () => authMode(!modoReg);
+$('#tabLogin').onclick = () => authMode(false); $('#tabReg').onclick = () => authMode(true);
+$('#mePill').onclick = () => { if (!S.user) showAuth(); };
 function showAuth() { authMode(false); $('#authScreen').hidden = false; closeNav(); }
-function afterLogin() { const p = S.pending; S.pending = null; if (p) setTimeout(p, 300); }
+function afterLogin(msg) { if (msg) toast(msg); const p = S.pending; S.pending = null; if (p) setTimeout(p, 300); }
 $('#authClose').onclick = () => { S.pending = null; $('#authScreen').hidden = true; };
 document.addEventListener('click', e => { if (e.target.closest('[data-login]')) showAuth(); });
 $('#togglePass').onclick = () => { const p = $('#authPass'); p.type = p.type === 'password' ? 'text' : 'password'; };
@@ -300,7 +306,8 @@ $('#authForm').onsubmit = async e => {
       else if (!U[k] || U[k].p !== pw) throw { code: 'auth/invalid-credential' };
       sessionStorage.tm_user = k; onUser({ uid: 'd_' + k, email: k, displayName: U[k].n });
     }
-    e.target.reset(); afterLogin();
+    const quien = nm || (FB ? auth.currentUser?.displayName : S.user?.displayName) || em.split('@')[0], creada = modoReg;
+    e.target.reset(); afterLogin(creada ? `✅ ¡Cuenta creada! Bienvenido/a, ${quien}` : `✅ Sesión iniciada. ¡Hola, ${quien}!`);
   } catch (err) { console.error(err); $('#authErr').textContent = AERR[err.code] || 'No se pudo entrar. Probá de nuevo.'; }
   $('#authSubmit').disabled = false;
 };
@@ -311,7 +318,7 @@ $('#authForgot').onclick = async () => {
   try { await auth.sendPasswordResetEmail(em); $('#authErr').textContent = 'Te enviamos un mail para cambiar la contraseña.'; }
   catch (err) { $('#authErr').textContent = AERR[err.code] || 'No se pudo enviar el mail.'; }
 };
-async function logout() { if (FB) await auth.signOut(); else { sessionStorage.removeItem('tm_user'); onUser(null); } closeNav(); closeSheet(); scrollTo(0, 0); }
+async function logout() { if (FB) await auth.signOut(); else { sessionStorage.removeItem('tm_user'); onUser(null); } closeNav(); closeSheet(); location.hash = '#inicio'; scrollTo(0, 0); toast('👋 Cerraste sesión'); }
 $('#navLogout').onclick = e => { e.preventDefault(); S.user ? logout() : showAuth(); };
 const lines = (arr, f) => arr.map(f).join('\n');
 // Fotos: se achican en el navegador (máx. 800 px) y se guardan junto al resto del contenido
