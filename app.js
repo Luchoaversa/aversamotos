@@ -65,6 +65,7 @@ const SINT = [
   { n: 'Cubierta gastada o pinchada', i: '🛞', s: ['cubierta'], x: [] },
   { n: 'Mantenimiento general', i: '🧰', s: ['service'], x: ['aceite'] }
 ];
+D.sintomas = SINT.map(s => { const f = ids => ids.reduce((a, id) => a + (D.servicios.find(v => v.id === id)?.p || 0), 0), mn = f(s.s); return { n: s.n, i: s.i, min: mn, max: mn + f(s.x) }; });   // el admin los edita desde la web
 
 // ---------- Utilidades ----------
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -78,40 +79,62 @@ const ph = () => Object.assign(document.createElement('div'), { className: 'ph',
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2600); };
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
-const S = { cfg: structuredClone(D), turnos: [], admin: false, user: null, view: 'inicio', sel: new Set(), prefill: '', mine: LS('tm_mine') || [], cal: { y: today().getFullYear(), m: today().getMonth() } };
+const S = { contactos: {}, pending: null, cfg: structuredClone(D), turnos: [], admin: false, user: null, view: 'inicio', sel: new Set(), prefill: '', mine: LS('tm_mine') || [], cal: { y: today().getFullYear(), m: today().getMonth() } };
 
 // ---------- Capa de datos ----------
 let unsubs = [];
 const isMine = t => !!S.user && t.uid === S.user.uid;
 const demoUsers = () => LS('tm_users') || {};
+// Lo público (config + agenda sin datos personales) lo ve cualquiera. Los datos de contacto solo su dueño y el admin.
+function startPublic() {
+  if (FB) {
+    unsubs.push(db.doc('config/main').onSnapshot(d => { if (d.exists) S.cfg = { ...D, ...d.data() }; render(); }, e => console.error(e)));
+    unsubs.push(db.collection('agenda').onSnapshot(q => { S.turnos = q.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, e => { console.error(e); toast('No se pudo leer la agenda (revisá las reglas de Firestore)'); }));
+  } else { S.cfg = { ...D, ...(LS('tm_cfg') || {}) }; S.turnos = LS('tm_turnos') || []; }
+}
+let unsubUser = [];
 async function init() {
   $('#authBrand').textContent = CFG.nombre; authMode(false);
+  startPublic();
   if (FB) auth.onAuthStateChanged(onUser);
   else { const e = sessionStorage.tm_user; onUser(e ? { uid: 'd_' + e, email: e, displayName: (demoUsers()[e] || {}).n || '' } : null); }
 }
 function onUser(u) {
-  unsubs.forEach(f => f()); unsubs = [];
+  unsubUser.forEach(f => f()); unsubUser = []; S.contactos = {};
   S.user = u; S.admin = !!u && CFG.admins.some(a => a.toLowerCase() === (u.email || '').toLowerCase());
-  document.body.classList.toggle('authed', !!u); $('#authScreen').hidden = !!u;
-  if (!u) { S.turnos = []; authMode(false); return; }
-  if (FB) {
-    unsubs.push(db.doc('config/main').onSnapshot(d => { if (d.exists) S.cfg = { ...D, ...d.data() }; render(); }, e => console.error(e)));
-    unsubs.push(db.collection('turnos').onSnapshot(q => { S.turnos = q.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, e => { console.error(e); toast('No se pudieron leer los turnos (revisá las reglas de Firestore)'); }));
-  } else { S.cfg = { ...D, ...(LS('tm_cfg') || {}) }; S.turnos = LS('tm_turnos') || []; }
+  document.body.classList.toggle('authed', !!u); if (u) $('#authScreen').hidden = true;
+  if (u && FB) {
+    const q = S.admin ? db.collection('contactos') : db.collection('contactos').where('uid', '==', u.uid);
+    unsubUser.push(q.onSnapshot(snap => { S.contactos = Object.fromEntries(snap.docs.map(d => [d.id, d.data()])); render(); }, e => console.error(e)));
+  }
   render();
 }
 async function saveCfg() { FB ? await db.doc('config/main').set(S.cfg) : LS('tm_cfg', S.cfg); render(); }
 async function addTurno(t) {
   t.uid = S.user.uid; t.email = S.user.email;
-  if (FB) return (await db.collection('turnos').add(t)).id;
+  if (FB) {
+    const ref = db.collection('agenda').doc(), b = db.batch();
+    b.set(ref, t.block ? { date: t.date, uid: t.uid, block: true } : { date: t.date, uid: t.uid, creado: t.creado || Date.now() });
+    if (!t.block) b.set(db.collection('contactos').doc(ref.id), { uid: t.uid, date: t.date, email: t.email, nombre: t.nombre, tel: t.tel, moto: t.moto, motivo: t.motivo });
+    await b.commit(); return ref.id;
+  }
   t.id = 't' + Date.now(); S.turnos.push(t); LS('tm_turnos', S.turnos); return t.id;
 }
 async function delTurno(id) {
-  if (FB) await db.collection('turnos').doc(id).delete();
-  else { S.turnos = S.turnos.filter(t => t.id !== id); LS('tm_turnos', S.turnos); }
+  if (FB) {
+    const t = S.turnos.find(x => x.id === id), b = db.batch();
+    b.delete(db.collection('agenda').doc(id)); if (!t || !t.block) b.delete(db.collection('contactos').doc(id));
+    await b.commit();
+  } else { S.turnos = S.turnos.filter(t => t.id !== id); LS('tm_turnos', S.turnos); }
   render();
 }
-const dayTurnos = k => S.turnos.filter(t => t.date === k);
+const symList = () => (S.cfg.sintomas || D.sintomas).map(s => {
+  if ('min' in s || 'max' in s) return s;
+  const f = ids => (ids || []).reduce((a, id) => a + (srv(id)?.p || 0), 0), mn = +s.p > 0 ? +s.p : f(s.s);
+  return { n: s.n, i: s.i, min: mn, max: +s.p > 0 ? +s.p : mn + f(s.x) };
+});
+const tview = t => ({ ...t, ...(S.contactos[t.id] || {}) });
+const dayTurnos = k => S.turnos.filter(t => t.date === k).map(tview);
 const dayCount = k => dayTurnos(k).some(t => t.block) ? S.cfg.max : dayTurnos(k).length;
 const srv = id => S.cfg.servicios.find(s => s.id === id);
 
@@ -148,6 +171,7 @@ function render() {
   $('#igLink').href = $('#igBtn').href = CFG.instagram; $('#waBubble').href = wa('Hola! Quería consultar por mi moto.');
   $('#addr').textContent = CFG.direccion; $('#foot').textContent = `© ${new Date().getFullYear()} ${CFG.nombre}`;
   $$('.adm').forEach(b => b.hidden = !S.admin);
+  $('#navLogout').textContent = S.user ? 'Cerrar sesión' : 'Iniciar sesión / Registrarme';
   $('#who').textContent = S.user ? (S.admin ? '👑 Admin' : (S.user.displayName || S.user.email).split(/[ @]/)[0]) : '';
   if (!$('#map1').firstChild) $('#map1').innerHTML = map;
   $('#addr2').textContent = CFG.direccion; $('#goBtn').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(CFG.direccion); $('#waBtn2').href = wa('Hola! Quería consultar por mi moto.');
@@ -186,9 +210,9 @@ function renderCal() {
   $('#grid').innerHTML = h; $$('.day[data-k]').forEach(b => b.onclick = () => openDay(b.dataset.k));
 }
 function renderList() {
-  const k0 = iso(today()), list = S.turnos.filter(t => !t.block && t.date >= k0 && (S.admin || isMine(t))).sort((a, b) => a.date.localeCompare(b.date));
+  const k0 = iso(today()), list = S.turnos.map(tview).filter(t => !t.block && t.date >= k0 && (S.admin || isMine(t))).sort((a, b) => a.date.localeCompare(b.date));
   $('#listTitle').textContent = S.admin ? 'Próximos turnos (todos)' : 'Mis turnos';
-  $('#turnoList').innerHTML = list.length ? list.map(t => { const d = fromIso(t.date); return `<div class="item"><div class="d">${d.getDate()}<small>${d.toLocaleDateString('es-AR', { month: 'short' })}</small></div><div><b>${esc(t.nombre)}</b><span>${esc(t.moto)} · ${esc(t.motivo)}</span>${S.admin ? `<span>📞 ${esc(t.tel)}</span>` : ''}</div><button class="btn danger sm" data-del="${t.id}">${S.admin ? 'Borrar' : 'Cancelar'}</button></div>`; }).join('') : '<p class="empty-msg">Todavía no tenés turnos reservados.</p>';
+  $('#turnoList').innerHTML = list.length ? list.map(t => { const d = fromIso(t.date); return `<div class="item"><div class="d">${d.getDate()}<small>${d.toLocaleDateString('es-AR', { month: 'short' })}</small></div><div><b>${esc(t.nombre)}</b><span>${esc(t.moto)} · ${esc(t.motivo)}</span>${S.admin ? `<span>📞 ${esc(t.tel)}</span>` : ''}</div><button class="btn danger sm" data-del="${t.id}">${S.admin ? 'Borrar' : 'Cancelar'}</button></div>`; }).join('') : (S.user ? '<p class="empty-msg">Todavía no tenés turnos reservados.</p>' : '<p class="empty-msg">Iniciá sesión para ver y administrar tus turnos. <button class="link" data-login>Iniciar sesión</button></p>');
   $$('[data-del]').forEach(b => b.onclick = () => askDel(b.dataset.del));
 }
 function askDel(id) { if (confirm(S.admin ? '¿Borrar este turno?' : '¿Seguro que querés cancelar tu turno?')) delTurno(id).then(() => { toast('Turno cancelado'); closeSheet(); }); }
@@ -204,34 +228,37 @@ function openDay(k) {
   } else if (mine.length) {
     h += mine.map(t => `<div class="item" style="margin:12px 0"><div><b>✅ Reservado a nombre de ${esc(t.nombre)}</b><span>${esc(t.moto)} · ${esc(t.motivo)}</span></div><button class="btn danger sm" data-del="${t.id}">Cancelar</button></div>`).join('');
   }
-  if ((S.admin || !mine.length) && left > 0 && !blocked) {
+  if (!S.user && left > 0 && !blocked) {
+    h += '<div class="login-box"><p>Para reservar un turno necesitás iniciar sesión o crear una cuenta. Es rápido y gratis.</p><button class="btn blue" id="loginToBook">Iniciar sesión o registrarme</button></div>';
+  } else if ((S.admin || !mine.length) && left > 0 && !blocked) {
     const opts = c.servicios.map(s => `<option>${esc(s.n)}</option>`).join('') + '<option>Otro / no sé qué tiene</option>';
     h += `<form class="f" id="tf"><label>Nombre<input name="nombre" required value="${esc(S.user?.displayName || '')}"></label><label>Teléfono<input name="tel" type="tel" required></label><label>Moto (marca y modelo)<input name="moto" required placeholder="Ej: Honda CB 250"></label><label>Motivo<select name="motivo">${opts}</select></label><button class="btn blue">${S.admin ? 'Agregar turno' : 'Reservar turno'}</button></form>`;
   } else if (left <= 0 && !S.admin && !mine.length) h += '<button class="btn white" data-close style="width:100%">Elegir otro día</button>';
   sheet(h);
   $$('#sheetBody [data-del]').forEach(b => b.onclick = () => askDel(b.dataset.del));
+  $('#loginToBook')?.addEventListener('click', () => { S.pending = () => openDay(k); closeSheet(); showAuth(); });
   if (S.prefill && $('#tf')) { const o = [...$('#tf').motivo.options].find(o => o.text === S.prefill); if (o) o.selected = true; }
   $('#blockBtn')?.addEventListener('click', async () => { await addTurno({ date: k, block: true, nombre: 'Bloqueado' }); closeSheet(); toast('Día bloqueado'); });
   $('#tf')?.addEventListener('submit', async e => {
     e.preventDefault(); if (dayCount(k) >= S.cfg.max) return toast('Ese día se acaba de completar');
-    const f = Object.fromEntries(new FormData(e.target)); await addTurno({ date: k, ...f, creado: Date.now() });
-    S.prefill = ''; closeSheet(); toast('¡Turno reservado! ✅');
+    const f = Object.fromEntries(new FormData(e.target));
+    try { await addTurno({ date: k, ...f, creado: Date.now() }); S.prefill = ''; closeSheet(); toast('¡Turno reservado! ✅'); }
+    catch (err) { console.error(err); toast('No se pudo reservar. Revisá la conexión e intentá de nuevo'); }
   });
 }
 
 // ---------- Presupuestos ----------
+const rango = (a, b) => b <= 0 ? 'A consultar' : b > a ? `${money(a)} – ${money(b)}` : money(a);
 function renderSym() {
-  $('#sym').innerHTML = SINT.map((s, i) => `<button class="sy ${S.sel.has(i) ? 'on' : ''}" data-i="${i}"><span>${s.i}</span>${s.n}</button>`).join('');
+  const SY = symList();
+  [...S.sel].forEach(i => { if (!SY[i]) S.sel.delete(i); });
+  $('#sym').innerHTML = SY.map((s, i) => `<button class="sy ${S.sel.has(i) ? 'on' : ''}" data-i="${i}"><span>${esc(s.i || '🔧')}</span>${esc(s.n)}</button>`).join('');
   $$('.sy').forEach(b => b.onclick = () => { const i = +b.dataset.i; S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); renderSym(); });
-  const P = new Set(), X = new Set(); [...S.sel].forEach(i => { SINT[i].s.forEach(x => P.add(x)); SINT[i].x.forEach(x => X.add(x)); });
-  [...P].forEach(x => X.delete(x));
-  const sum = set => [...set].reduce((a, id) => a + (srv(id)?.p || 0), 0), min = sum(P), max = min + sum(X);
   if (!S.sel.size) { $('#total').innerHTML = '<p>Elegí uno o más síntomas para ver tu estimado.</p>'; return; }
-  const li = (set, tag) => [...set].filter(srv).map(id => `<li>${esc(srv(id).n)} ${tag} — ${money(srv(id).p)}</li>`).join('');
-  const motor = [...P, ...X].some(id => srv(id)?.motor);
-  const resumen = `Hola! Calculé un presupuesto en la web: ${[...S.sel].map(i => SINT[i].n).join(', ')}. Estimado ${money(min)}${max > min ? ' a ' + money(max) : ''}.`;
-  $('#total').innerHTML = `<small>Estimado</small><div class="big">${money(min)}${max > min ? ' – ' + money(max) : ''}</div><ul>${li(P, '(probable)')}${li(X, '(posible)')}</ul>${motor ? '<div class="warn">⚠️ Podría requerir abrir el motor: en ese caso la moto queda unos días en el taller.</div>' : ''}<p class="small" style="color:#44506b">Es una aproximación: el valor final se confirma tras revisar la moto.</p><div class="row"><a class="btn white" href="#turnos" id="goTurno">Sacar turno</a><a class="btn white" target="_blank" rel="noopener" href="${wa(resumen)}">Consultar por WhatsApp</a></div>`;
-  $('#goTurno').onclick = () => { S.prefill = [...P].map(id => srv(id)?.n).find(Boolean) || ''; };
+  const sel = [...S.sel].map(i => SY[i]), min = sel.reduce((a, s) => a + (+s.min || 0), 0), max = sel.reduce((a, s) => a + Math.max(+s.min || 0, +s.max || 0), 0);
+  const resumen = `Hola! Calculé un presupuesto en la web: ${sel.map(s => s.n).join(', ')}. Estimado ${rango(min, max)}.`;
+  $('#total').innerHTML = `<small>Estimado</small><div class="big">${rango(min, max)}</div><ul>${sel.map(s => `<li>${esc(s.n)} — ${rango(+s.min || 0, Math.max(+s.min || 0, +s.max || 0))}</li>`).join('')}</ul><p class="small" style="color:#44506b">Es una aproximación: el valor final se confirma cuando revisamos la moto en el taller.</p><div class="row"><a class="btn white" href="#turnos" id="goTurno">Sacar turno</a><a class="btn white" target="_blank" rel="noopener" href="${wa(resumen)}">Consultar por WhatsApp</a></div>`;
+  $('#goTurno').onclick = () => { S.prefill = 'Otro / no sé qué tiene'; };
 }
 function renderPrices() {
   $('#prices').innerHTML = S.cfg.servicios.map((s, i) => S.admin
@@ -255,6 +282,10 @@ function authMode(reg) {
 }
 const AERR = { 'auth/invalid-credential': 'Email o contraseña incorrectos.', 'auth/wrong-password': 'Email o contraseña incorrectos.', 'auth/user-not-found': 'Email o contraseña incorrectos.', 'auth/email-already-in-use': 'Ese email ya tiene una cuenta. Iniciá sesión.', 'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.', 'auth/invalid-email': 'El email no es válido.', 'auth/too-many-requests': 'Demasiados intentos. Probá más tarde.', 'auth/network-request-failed': 'Sin conexión a internet.', 'auth/operation-not-allowed': 'Falta activar Correo/Contraseña en Firebase.', 'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase.' };
 $('#authToggle').onclick = () => authMode(!modoReg);
+function showAuth() { authMode(false); $('#authScreen').hidden = false; closeNav(); }
+function afterLogin() { const p = S.pending; S.pending = null; if (p) setTimeout(p, 300); }
+$('#authClose').onclick = () => { S.pending = null; $('#authScreen').hidden = true; };
+document.addEventListener('click', e => { if (e.target.closest('[data-login]')) showAuth(); });
 $('#togglePass').onclick = () => { const p = $('#authPass'); p.type = p.type === 'password' ? 'text' : 'password'; };
 $('#authForm').onsubmit = async e => {
   e.preventDefault(); const em = $('#authEmail').value.trim(), pw = $('#authPass').value, nm = $('#authName').value.trim();
@@ -269,7 +300,7 @@ $('#authForm').onsubmit = async e => {
       else if (!U[k] || U[k].p !== pw) throw { code: 'auth/invalid-credential' };
       sessionStorage.tm_user = k; onUser({ uid: 'd_' + k, email: k, displayName: U[k].n });
     }
-    e.target.reset();
+    e.target.reset(); afterLogin();
   } catch (err) { console.error(err); $('#authErr').textContent = AERR[err.code] || 'No se pudo entrar. Probá de nuevo.'; }
   $('#authSubmit').disabled = false;
 };
@@ -281,7 +312,7 @@ $('#authForgot').onclick = async () => {
   catch (err) { $('#authErr').textContent = AERR[err.code] || 'No se pudo enviar el mail.'; }
 };
 async function logout() { if (FB) await auth.signOut(); else { sessionStorage.removeItem('tm_user'); onUser(null); } closeNav(); closeSheet(); scrollTo(0, 0); }
-$('#navLogout').onclick = e => { e.preventDefault(); logout(); };
+$('#navLogout').onclick = e => { e.preventDefault(); S.user ? logout() : showAuth(); };
 const lines = (arr, f) => arr.map(f).join('\n');
 // Fotos: se achican en el navegador (máx. 800 px) y se guardan junto al resto del contenido
 function shrink(file, max = 800, q = 0.7) {
@@ -302,6 +333,7 @@ function setThumb(row, src) {
 }
 const workRow = w => `<div class="wk" data-img="${esc(w.img || '')}"><div class="th" style="${w.img ? `background-image:url('${esc(w.img)}')` : ''}">${w.img ? '' : '🏍️'}</div><div class="fl"><input class="wt" placeholder="Trabajo (ej: Service completo)" value="${esc(w.t)}"><input class="wd" placeholder="Moto (ej: Honda CB 250)" value="${esc(w.d)}"><div class="acts"><label class="btn ghost sm up">📷 Subir foto<input type="file" accept="image/*" hidden></label><button type="button" class="btn ghost sm rm-img">Quitar foto</button><button type="button" class="x del" aria-label="Borrar trabajo">✕</button></div></div></div>`;
 const pair = l => { const [t, d] = l.split('|').map(s => s.trim()); return { t, d: d || '' }; };
+const symRow = s => `<div class="syr" data-i="${esc(s.i || '🔧')}"><input class="syn" placeholder="Síntoma (ej: No arranca)" value="${esc(s.n)}"><div class="syp2"><label>Desde $<input class="smin" type="number" min="0" step="500" value="${+s.min || 0}"></label><label>Hasta $<input class="smax" type="number" min="0" step="500" value="${+s.max || 0}"></label><button type="button" class="x sydel" aria-label="Borrar síntoma">✕</button></div></div>`;
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 // Cada sección se edita por separado: f = campos del formulario, g = qué cambia al guardar
 const SEC = {
@@ -330,12 +362,17 @@ const SEC = {
     g: (fd, L) => ({ hacemos: L('hacemos') }) },
   como: { t: 'cómo trabajamos',
     f: c => `<label>Título | Descripción, uno por línea<textarea name="como" style="min-height:150px">${esc(lines(c.como, x => `${x.t} | ${x.d}`))}</textarea></label>`,
-    g: (fd, L) => ({ como: L('como').map(pair) }) }
+    g: (fd, L) => ({ como: L('como').map(pair) }) },
+  sintomas: { t: 'síntomas del presupuesto',
+    f: () => `<p class="mut small">Escribí el síntoma y el precio estimado: desde cuánto hasta cuánto. Con la ✕ lo sacás.</p><div id="sy-ed">${symList().map(symRow).join('')}</div><button type="button" class="btn ghost sm" id="addSy">+ Agregar síntoma</button>`,
+    g: () => { S.sel.clear(); return { sintomas: $$('#sy-ed .syr').map(r => { const mn = Math.max(0, +r.querySelector('.smin').value || 0), mx = Math.max(mn, +r.querySelector('.smax').value || 0); return { n: r.querySelector('.syn').value.trim(), i: r.dataset.i || '🔧', min: mn, max: mx }; }).filter(s => s.n) }; } }
 };
 document.addEventListener('click', e => {
   const btn = e.target.closest('[data-edit]'), sec = btn && SEC[btn.dataset.edit]; if (!sec || !S.admin) return; const c = S.cfg;
   sheet(`<h3>Editar ${sec.t}</h3><form class="f" id="ef">${sec.f(c)}<button class="btn blue">Guardar</button></form>`);
   $('#addWk')?.addEventListener('click', () => { $('#wk').insertAdjacentHTML('beforeend', workRow({ t: '', d: '', img: '' })); });
+  $('#addSy')?.addEventListener('click', () => { const b = $('#sy-ed'); b.insertAdjacentHTML('beforeend', symRow({ n: '', i: '🔧', min: 0, max: 0 })); b.lastElementChild.querySelector('.syn').focus(); });
+  $('#sy-ed')?.addEventListener('click', e => { if (e.target.closest('.sydel')) e.target.closest('.syr').remove(); });
   $('#ef').addEventListener('click', e => {
     const row = e.target.closest('.wk'); if (!row) return;
     if (e.target.closest('.del')) row.remove();
