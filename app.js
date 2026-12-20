@@ -5,22 +5,23 @@
 //    (datos solo en este navegador, admin con el PIN de CFG.demoPin).
 // ============================================================
 const CFG = {
-  nombre: 'TALLER MOTOS',
-  whatsapp: '5492210000000',               // código país + área + número, sin + ni espacios
+  nombre: 'Aversa Motos',
+  whatsapp: '5492245528782',           // 54 + 9 + área + número, sin + ni espacios
   instagram: 'https://www.instagram.com/aversa_motos?jplx=MTB1YWY5ajY3dG1xYw==',
   direccion: 'Sarmiento 852, Dolores, Buenos Aires',   // se usa para el mapa
   admins: ['luchoaversa@gmail.com'],             // mails con permiso de administrador
   demoPin: '1234'
 };
 const firebaseConfig = {
-  apiKey: 'COPIAR_DESDE_LA_PANTALLA',
+  apiKey: 'AIzaSyDdo3PiezZoUDI1i2c-OBgwrokI7q06MKY',
   authDomain: 'aversamotos-73857.firebaseapp.com',
   projectId: 'aversamotos-73857',
   appId: '1:154527533774:web:7077e4b3e6348ce54dde9f'
 };
-const FB = !Object.values(firebaseConfig).some(v => v.includes('PEGAR_'));
-let auth = null, db = null;
-if (FB) { firebase.initializeApp(firebaseConfig); auth = firebase.auth(); db = firebase.firestore(); }
+let FB = !Object.values(firebaseConfig).some(v => v.includes('PEGAR_'));
+let auth = null, db = null, fbError = '';
+try { if (FB) { firebase.initializeApp(firebaseConfig); auth = firebase.auth(); db = firebase.firestore(); } }
+catch (e) { console.error('Firebase no pudo iniciar:', e); FB = false; fbError = String(e.message || e); }
 
 // ---------- Datos por defecto (todo editable por el admin) ----------
 const D = {
@@ -35,7 +36,12 @@ const D = {
     { t: 'Regulación de válvulas', d: 'Zanella ZB 110' }
   ],
   horarios: ['Lunes a viernes: 9:00 a 13:00 y 16:00 a 20:00', 'Sábados: 9:00 a 13:00', 'Domingos: cerrado'],
-  nosotros: 'Somos un taller familiar con más de 30 años de experiencia. Mi papá arregla motos desde chico y sigue atendiendo cada una como si fuera suya.\n\nLa mayoría de los trabajos se entregan en el día. Si hay que abrir el motor, te avisamos antes y coordinamos los tiempos.',
+  nosotros: 'Aversa Motos es un taller familiar de Dolores que abrió sus puertas en 1992. Mi papá, Guillermo Aversa, arregla motos desde chico y atiende cada una como si fuera suya: la revisa, te explica qué le pasa y te dice qué conviene hacer.\n\nTrabajamos con motos de uso diario y de fin de semana: service, frenos, transmisión, electricidad, carburación e inyección, y reparación de motor.\n\nLa mayoría de los trabajos se entregan en el día. Si hay que abrir el motor, te avisamos antes y coordinamos los tiempos.',
+  hacemos: ['Service y mantenimiento', 'Frenos', 'Cadena y transmisión', 'Electricidad y batería', 'Carburador e inyección', 'Embrague y motor', 'Cubiertas', 'Diagnóstico'],
+  como: [{ t: 'Diagnóstico claro', d: 'Revisamos la moto y te explicamos qué tiene, sin vueltas.' }, { t: 'Precio antes de empezar', d: 'Calculá tu presupuesto online. Si hay que abrir el motor, te avisamos antes.' }, { t: 'Entrega en el día', d: 'La mayoría de los trabajos están listos el mismo día.' }],
+  foto: '',
+  firma: 'Guillermo Aversa | Mecánico',
+  pagos: [{ t: 'Efectivo', d: 'En el taller' }, { t: 'Tarjetas', d: 'Crédito y débito' }, { t: 'Billeteras virtuales', d: 'Mercado Pago, Cuenta DNI y todas las demás' }],
   servicios: [
     { id: 'diag', n: 'Diagnóstico', p: 8000 }, { id: 'service', n: 'Service general', p: 35000 },
     { id: 'aceite', n: 'Cambio de aceite y filtro', p: 18000 }, { id: 'bujia', n: 'Cambio de bujía', p: 6000 },
@@ -72,29 +78,38 @@ const ph = () => Object.assign(document.createElement('div'), { className: 'ph',
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2600); };
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
-const S = { cfg: structuredClone(D), turnos: [], admin: false, view: 'inicio', sel: new Set(), prefill: '', mine: LS('tm_mine') || [], cal: { y: today().getFullYear(), m: today().getMonth() } };
+const S = { cfg: structuredClone(D), turnos: [], admin: false, user: null, view: 'inicio', sel: new Set(), prefill: '', mine: LS('tm_mine') || [], cal: { y: today().getFullYear(), m: today().getMonth() } };
 
 // ---------- Capa de datos ----------
+let unsubs = [];
+const isMine = t => !!S.user && t.uid === S.user.uid;
+const demoUsers = () => LS('tm_users') || {};
 async function init() {
+  $('#authBrand').textContent = CFG.nombre; authMode(false);
+  if (FB) auth.onAuthStateChanged(onUser);
+  else { const e = sessionStorage.tm_user; onUser(e ? { uid: 'd_' + e, email: e, displayName: (demoUsers()[e] || {}).n || '' } : null); }
+}
+function onUser(u) {
+  unsubs.forEach(f => f()); unsubs = [];
+  S.user = u; S.admin = !!u && CFG.admins.some(a => a.toLowerCase() === (u.email || '').toLowerCase());
+  document.body.classList.toggle('authed', !!u); $('#authScreen').hidden = !!u;
+  if (!u) { S.turnos = []; authMode(false); return; }
   if (FB) {
-    try { await auth.signInAnonymously(); } catch (e) { console.warn(e); }
-    db.doc('config/main').onSnapshot(d => { if (d.exists) S.cfg = { ...D, ...d.data() }; render(); });
-    db.collection('turnos').onSnapshot(q => { S.turnos = q.docs.map(d => ({ id: d.id, ...d.data() })); render(); });
-    auth.onAuthStateChanged(u => { S.admin = !!u && !u.isAnonymous && CFG.admins.includes(u.email); render(); });
-  } else {
-    S.cfg = { ...D, ...(LS('tm_cfg') || {}) }; S.turnos = LS('tm_turnos') || [];
-    S.admin = sessionStorage.tm_admin === '1'; render();
-  }
+    unsubs.push(db.doc('config/main').onSnapshot(d => { if (d.exists) S.cfg = { ...D, ...d.data() }; render(); }, e => console.error(e)));
+    unsubs.push(db.collection('turnos').onSnapshot(q => { S.turnos = q.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, e => { console.error(e); toast('No se pudieron leer los turnos (revisá las reglas de Firestore)'); }));
+  } else { S.cfg = { ...D, ...(LS('tm_cfg') || {}) }; S.turnos = LS('tm_turnos') || []; }
+  render();
 }
 async function saveCfg() { FB ? await db.doc('config/main').set(S.cfg) : LS('tm_cfg', S.cfg); render(); }
 async function addTurno(t) {
-  if (FB) { t.uid = auth.currentUser?.uid || ''; return (await db.collection('turnos').add(t)).id; }
+  t.uid = S.user.uid; t.email = S.user.email;
+  if (FB) return (await db.collection('turnos').add(t)).id;
   t.id = 't' + Date.now(); S.turnos.push(t); LS('tm_turnos', S.turnos); return t.id;
 }
 async function delTurno(id) {
   if (FB) await db.collection('turnos').doc(id).delete();
   else { S.turnos = S.turnos.filter(t => t.id !== id); LS('tm_turnos', S.turnos); }
-  S.mine = S.mine.filter(x => x !== id); LS('tm_mine', S.mine); render();
+  render();
 }
 const dayTurnos = k => S.turnos.filter(t => t.date === k);
 const dayCount = k => dayTurnos(k).some(t => t.block) ? S.cfg.max : dayTurnos(k).length;
@@ -118,20 +133,36 @@ function closeSheet() { $('#overlay').classList.remove('on'); }
 $('#overlay').onclick = e => { if (e.target.id === 'overlay') closeSheet(); };
 document.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
 
+const normPago = p => typeof p === 'string' ? { t: p, d: '' } : p;
+const PAYICO = {
+  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/>',
+  card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+  wallet: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 12l1.5 1.5L14.5 10"/>',
+  ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>'
+};
+const payIcon = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${PAYICO[/efectivo/i.test(t) ? 'cash' : /tarjeta|cr[eé]dito|d[eé]bito/i.test(t) ? 'card' : /billetera|mercado|dni|naranja|qr|transfer/i.test(t) ? 'wallet' : 'ok']}</svg>`;
 // ---------- Render ----------
 function render() {
   const c = S.cfg, map = `<iframe loading="lazy" title="Mapa" src="https://maps.google.com/maps?q=${encodeURIComponent(CFG.direccion)}&output=embed"></iframe>`;
   $('#brandName').textContent = CFG.nombre; document.title = CFG.nombre;
   $('#igLink').href = $('#igBtn').href = CFG.instagram; $('#waBubble').href = wa('Hola! Quería consultar por mi moto.');
   $('#addr').textContent = CFG.direccion; $('#foot').textContent = `© ${new Date().getFullYear()} ${CFG.nombre}`;
-  $('#adminStrip').hidden = !S.admin; $$('.adm').forEach(b => b.hidden = !S.admin);
-  $('#adminBtn').style.display = S.admin ? 'none' : '';
-  if (!$('#map1').firstChild) $('#map1').innerHTML = $('#map2').innerHTML = map;
+  $$('.adm').forEach(b => b.hidden = !S.admin);
+  $('#who').textContent = S.user ? (S.admin ? '👑 Admin' : (S.user.displayName || S.user.email).split(/[ @]/)[0]) : '';
+  if (!$('#map1').firstChild) $('#map1').innerHTML = map;
+  $('#addr2').textContent = CFG.direccion; $('#goBtn').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(CFG.direccion); $('#waBtn2').href = wa('Hola! Quería consultar por mi moto.');
 
   $('#promos').innerHTML = c.promos.map(p => `<div class="promo"><b>${esc(p.t)}</b><span>${esc(p.d)}</span></div>`).join('');
   $('#works').innerHTML = c.trabajos.map(w => `<div class="work"><div class="img" style="${w.img ? `background-image:url('${esc(w.img)}')` : ''}">${w.img ? '' : '🏍️'}</div><div class="t"><b>${esc(w.t)}</b><span>${esc(w.d)}</span></div></div>`).join('');
-  $('#hours').innerHTML = c.horarios.map(h => `<li>${esc(h)}</li>`).join('');
+  $('#hours').innerHTML = c.horarios.map(h => { const i = h.indexOf(': '); if (i < 1) return `<li>${esc(h)}</li>`; const t = h.slice(i + 2).trim(); return `<li class="${/cerrad/i.test(t) ? 'off' : ''}"><span>${esc(h.slice(0, i))}</span><b>${esc(t)}</b></li>`; }).join('');
   $('#about').textContent = c.nosotros;
+  $('#pagos').innerHTML = c.pagos.map(normPago).map(p => `<li><span class="pi">${payIcon(p.t)}</span><b>${esc(p.t)}</b>${p.d ? `<small>${esc(p.d)}</small>` : ''}</li>`).join('');
+  $('#srvList').innerHTML = c.hacemos.map(s => `<li>${esc(s)}</li>`).join('');
+  $('#how').innerHTML = c.como.map(x => `<div><h3>${esc(x.t)}</h3><p class="mut">${esc(x.d)}</p></div>`).join('');
+  const src = c.foto || 'media/papa.jpg', ph = $('#photos');
+  if (ph.dataset.src !== src) { ph.dataset.src = src; ph.innerHTML = `<img alt="Nuestro mecánico" onerror="this.outerHTML='<div class=ph>🏍️</div>'">`; ph.firstChild.src = src; }
+  { let cap = ph.querySelector('.pcap'); if (!cap) { cap = document.createElement('div'); cap.className = 'pcap'; ph.appendChild(cap); }
+    const [fn, fr] = (c.firma || D.firma || '').split('|').map(s => s.trim()); cap.hidden = !fn; cap.innerHTML = fn ? `<b>${esc(fn)}</b>${fr ? `<span>${esc(fr)}</span>` : ''}` : ''; }
   renderCal(); renderList(); renderSym(); renderPrices();
 }
 
@@ -147,7 +178,7 @@ function renderCal() {
   const off = (new Date(y, m, 1).getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate();
   let h = '<div class="day empty"></div>'.repeat(off);
   for (let d = 1; d <= n; d++) {
-    const dt = new Date(y, m, d), k = iso(dt), cnt = dayCount(k), full = cnt >= c.max, mine = dayTurnos(k).some(t => S.mine.includes(t.id));
+    const dt = new Date(y, m, d), k = iso(dt), cnt = dayCount(k), full = cnt >= c.max, mine = dayTurnos(k).some(t => isMine(t));
     const dis = dt < t0 || c.cerrados.includes(dt.getDay());
     const cls = dis ? 'off' : mine ? 'mine' : full ? 'full' : cnt ? 'part' : '';
     h += `<button class="day ${cls}" data-k="${k}">${d}<small>${dis ? '' : mine ? 'Tu turno' : full ? 'Completo' : cnt ? `${cnt}/${c.max}` : ''}</small></button>`;
@@ -155,7 +186,7 @@ function renderCal() {
   $('#grid').innerHTML = h; $$('.day[data-k]').forEach(b => b.onclick = () => openDay(b.dataset.k));
 }
 function renderList() {
-  const k0 = iso(today()), list = S.turnos.filter(t => !t.block && t.date >= k0 && (S.admin || S.mine.includes(t.id))).sort((a, b) => a.date.localeCompare(b.date));
+  const k0 = iso(today()), list = S.turnos.filter(t => !t.block && t.date >= k0 && (S.admin || isMine(t))).sort((a, b) => a.date.localeCompare(b.date));
   $('#listTitle').textContent = S.admin ? 'Próximos turnos (todos)' : 'Mis turnos';
   $('#turnoList').innerHTML = list.length ? list.map(t => { const d = fromIso(t.date); return `<div class="item"><div class="d">${d.getDate()}<small>${d.toLocaleDateString('es-AR', { month: 'short' })}</small></div><div><b>${esc(t.nombre)}</b><span>${esc(t.moto)} · ${esc(t.motivo)}</span>${S.admin ? `<span>📞 ${esc(t.tel)}</span>` : ''}</div><button class="btn danger sm" data-del="${t.id}">${S.admin ? 'Borrar' : 'Cancelar'}</button></div>`; }).join('') : '<p class="empty-msg">Todavía no tenés turnos reservados.</p>';
   $$('[data-del]').forEach(b => b.onclick = () => askDel(b.dataset.del));
@@ -166,7 +197,7 @@ function openDay(k) {
   const c = S.cfg, ts = dayTurnos(k), cnt = dayCount(k), left = c.max - cnt, blocked = ts.some(t => t.block);
   const long = fromIso(k).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   let h = `<h3>${esc(long)}</h3><p class="mut">${blocked ? 'Día bloqueado (motor abierto / sin turnos).' : left > 0 ? `Quedan ${left} de ${c.max} lugares.` : 'Este día está completo.'}</p>`;
-  const mine = ts.filter(t => S.mine.includes(t.id));
+  const mine = ts.filter(t => isMine(t));
   if (S.admin) {
     h += '<div class="list" style="margin:12px 0">' + ts.map(t => `<div class="item"><div><b>${t.block ? '⛔ Bloqueado' : esc(t.nombre)}</b>${t.block ? '' : `<span>${esc(t.moto)} · ${esc(t.motivo)}</span><span>📞 ${esc(t.tel)}</span>`}</div><button class="btn danger sm" data-del="${t.id}">Borrar</button></div>`).join('') + '</div>';
     if (!blocked) h += `<button class="btn ghost" id="blockBtn" style="width:100%">⛔ Bloquear día (abrir motor)</button>`;
@@ -175,7 +206,7 @@ function openDay(k) {
   }
   if ((S.admin || !mine.length) && left > 0 && !blocked) {
     const opts = c.servicios.map(s => `<option>${esc(s.n)}</option>`).join('') + '<option>Otro / no sé qué tiene</option>';
-    h += `<form class="f" id="tf"><label>Nombre<input name="nombre" required></label><label>Teléfono<input name="tel" type="tel" required></label><label>Moto (marca y modelo)<input name="moto" required placeholder="Ej: Honda CB 250"></label><label>Motivo<select name="motivo">${opts}</select></label><button class="btn blue">${S.admin ? 'Agregar turno' : 'Reservar turno'}</button></form>`;
+    h += `<form class="f" id="tf"><label>Nombre<input name="nombre" required value="${esc(S.user?.displayName || '')}"></label><label>Teléfono<input name="tel" type="tel" required></label><label>Moto (marca y modelo)<input name="moto" required placeholder="Ej: Honda CB 250"></label><label>Motivo<select name="motivo">${opts}</select></label><button class="btn blue">${S.admin ? 'Agregar turno' : 'Reservar turno'}</button></form>`;
   } else if (left <= 0 && !S.admin && !mine.length) h += '<button class="btn white" data-close style="width:100%">Elegir otro día</button>';
   sheet(h);
   $$('#sheetBody [data-del]').forEach(b => b.onclick = () => askDel(b.dataset.del));
@@ -183,9 +214,8 @@ function openDay(k) {
   $('#blockBtn')?.addEventListener('click', async () => { await addTurno({ date: k, block: true, nombre: 'Bloqueado' }); closeSheet(); toast('Día bloqueado'); });
   $('#tf')?.addEventListener('submit', async e => {
     e.preventDefault(); if (dayCount(k) >= S.cfg.max) return toast('Ese día se acaba de completar');
-    const f = Object.fromEntries(new FormData(e.target)), id = await addTurno({ date: k, ...f, creado: Date.now() });
-    if (!S.admin) { S.mine.push(id); LS('tm_mine', S.mine); }
-    S.prefill = ''; closeSheet(); render(); toast('¡Turno reservado! ✅');
+    const f = Object.fromEntries(new FormData(e.target)); await addTurno({ date: k, ...f, creado: Date.now() });
+    S.prefill = ''; closeSheet(); toast('¡Turno reservado! ✅');
   });
 }
 
@@ -211,36 +241,122 @@ function renderPrices() {
   $$('[data-n]').forEach(i => i.onchange = () => { S.cfg.servicios[i.dataset.n].n = i.value.trim() || 'Servicio'; saveCfg(); });
   $$('[data-rm]').forEach(b => b.onclick = () => { if (confirm('¿Eliminar este servicio?')) { S.cfg.servicios.splice(+b.dataset.rm, 1); saveCfg(); } });
 }
-$('#addSrv').onclick = () => { S.cfg.servicios.push({ id: 's' + Date.now(), n: 'Nuevo servicio', p: 0 }); saveCfg(); };
+$('#addSrv').onclick = () => { if (!S.admin) return; S.cfg.servicios.push({ id: 's' + Date.now(), n: 'Nuevo servicio', p: 0 }); saveCfg(); };
 
-// ---------- Admin ----------
-$('#adminBtn').onclick = () => sheet(`<h3>Acceso administrador</h3><form class="f" id="lf">${FB ? '<label>Email<input name="e" type="email" required></label><label>Contraseña<input name="p" type="password" required></label>' : '<label>PIN (modo demo)<input name="p" type="password" required></label>'}<button class="btn blue">Entrar</button></form>`) || ($('#lf').onsubmit = async e => {
-  e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+// ---------- Acceso: cada persona con su usuario y contraseña ----------
+let modoReg = false;
+function authMode(reg) {
+  modoReg = reg; $('#authNameWrap').hidden = !reg; $('#authName').required = reg;
+  $('#authTitle').innerHTML = reg ? 'Creá tu<br>cuenta.' : 'Tus turnos.<br>Tu moto.';
+  $('#authSub').textContent = reg ? 'Registrate para sacar y administrar tus turnos.' : 'Iniciá sesión para sacar y ver tus turnos.';
+  $('#authSubmit').textContent = reg ? 'Crear cuenta' : 'Iniciar sesión';
+  $('#authToggle').textContent = reg ? '¿Ya tenés cuenta? Iniciá sesión' : '¿No tenés cuenta? Registrate acá';
+  $('#authForgot').hidden = reg; $('#authErr').textContent = ''; $('#authPass').autocomplete = reg ? 'new-password' : 'current-password';
+}
+const AERR = { 'auth/invalid-credential': 'Email o contraseña incorrectos.', 'auth/wrong-password': 'Email o contraseña incorrectos.', 'auth/user-not-found': 'Email o contraseña incorrectos.', 'auth/email-already-in-use': 'Ese email ya tiene una cuenta. Iniciá sesión.', 'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.', 'auth/invalid-email': 'El email no es válido.', 'auth/too-many-requests': 'Demasiados intentos. Probá más tarde.', 'auth/network-request-failed': 'Sin conexión a internet.', 'auth/operation-not-allowed': 'Falta activar Correo/Contraseña en Firebase.', 'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase.' };
+$('#authToggle').onclick = () => authMode(!modoReg);
+$('#togglePass').onclick = () => { const p = $('#authPass'); p.type = p.type === 'password' ? 'text' : 'password'; };
+$('#authForm').onsubmit = async e => {
+  e.preventDefault(); const em = $('#authEmail').value.trim(), pw = $('#authPass').value, nm = $('#authName').value.trim();
+  $('#authErr').textContent = ''; $('#authSubmit').disabled = true;
   try {
-    if (FB) await auth.signInWithEmailAndPassword(f.e, f.p);
-    else { if (f.p !== CFG.demoPin) throw 0; sessionStorage.tm_admin = '1'; S.admin = true; render(); }
-    closeSheet(); toast('Modo administrador activado');
-  } catch { toast('Datos incorrectos'); }
-});
-$('#logoutBtn').onclick = async () => { if (FB) { await auth.signOut(); await auth.signInAnonymously(); } else { sessionStorage.removeItem('tm_admin'); S.admin = false; render(); } };
+    if (FB) {
+      if (modoReg) { const c = await auth.createUserWithEmailAndPassword(em, pw); await c.user.updateProfile({ displayName: nm }); onUser(auth.currentUser); }
+      else await auth.signInWithEmailAndPassword(em, pw);
+    } else {
+      const U = demoUsers(), k = em.toLowerCase();
+      if (modoReg) { if (U[k]) throw { code: 'auth/email-already-in-use' }; if (pw.length < 6) throw { code: 'auth/weak-password' }; U[k] = { p: pw, n: nm }; LS('tm_users', U); }
+      else if (!U[k] || U[k].p !== pw) throw { code: 'auth/invalid-credential' };
+      sessionStorage.tm_user = k; onUser({ uid: 'd_' + k, email: k, displayName: U[k].n });
+    }
+    e.target.reset();
+  } catch (err) { console.error(err); $('#authErr').textContent = AERR[err.code] || 'No se pudo entrar. Probá de nuevo.'; }
+  $('#authSubmit').disabled = false;
+};
+$('#authForgot').onclick = async () => {
+  const em = $('#authEmail').value.trim();
+  if (!FB) { $('#authErr').textContent = 'No disponible en modo demo.'; return; }
+  if (!em) { $('#authErr').textContent = 'Escribí tu email arriba y volvé a tocar.'; return; }
+  try { await auth.sendPasswordResetEmail(em); $('#authErr').textContent = 'Te enviamos un mail para cambiar la contraseña.'; }
+  catch (err) { $('#authErr').textContent = AERR[err.code] || 'No se pudo enviar el mail.'; }
+};
+async function logout() { if (FB) await auth.signOut(); else { sessionStorage.removeItem('tm_user'); onUser(null); } closeNav(); closeSheet(); scrollTo(0, 0); }
+$('#navLogout').onclick = e => { e.preventDefault(); logout(); };
 const lines = (arr, f) => arr.map(f).join('\n');
+// Fotos: se achican en el navegador (máx. 800 px) y se guardan junto al resto del contenido
+function shrink(file, max = 800, q = 0.7) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg', q));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('img')); };
+    img.src = url;
+  });
+}
+function setThumb(row, src) {
+  row.dataset.img = src; const th = row.querySelector('.th'), shown = src || row.dataset.fb || '';
+  th.style.backgroundImage = shown ? `url("${shown}")` : ''; th.textContent = shown ? '' : '🏍️';
+}
+const workRow = w => `<div class="wk" data-img="${esc(w.img || '')}"><div class="th" style="${w.img ? `background-image:url('${esc(w.img)}')` : ''}">${w.img ? '' : '🏍️'}</div><div class="fl"><input class="wt" placeholder="Trabajo (ej: Service completo)" value="${esc(w.t)}"><input class="wd" placeholder="Moto (ej: Honda CB 250)" value="${esc(w.d)}"><div class="acts"><label class="btn ghost sm up">📷 Subir foto<input type="file" accept="image/*" hidden></label><button type="button" class="btn ghost sm rm-img">Quitar foto</button><button type="button" class="x del" aria-label="Borrar trabajo">✕</button></div></div></div>`;
+const pair = l => { const [t, d] = l.split('|').map(s => s.trim()); return { t, d: d || '' }; };
+const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+// Cada sección se edita por separado: f = campos del formulario, g = qué cambia al guardar
+const SEC = {
+  promos: { t: 'promos',
+    f: c => `<label>Una por línea: Título | Descripción<textarea name="promos" style="min-height:150px">${esc(lines(c.promos, p => `${p.t} | ${p.d}`))}</textarea></label>`,
+    g: (fd, L) => ({ promos: L('promos').map(pair) }) },
+  trabajos: { t: 'trabajos recientes',
+    f: c => `<div id="wk">${c.trabajos.map(workRow).join('')}</div><button type="button" class="btn ghost sm" id="addWk">+ Agregar trabajo</button>`,
+    g: () => ({ trabajos: $$('#wk .wk').map(r => ({ t: r.querySelector('.wt').value.trim(), d: r.querySelector('.wd').value.trim(), img: r.dataset.img || '' })).filter(w => w.t || w.img) }) },
+  horarios: { t: 'horarios',
+    f: c => `<label>Uno por línea, con el formato Día: horario<textarea name="horarios" style="min-height:150px">${esc(c.horarios.join('\n'))}</textarea></label>`,
+    g: (fd, L) => ({ horarios: L('horarios') }) },
+  pagos: { t: 'medios de pago',
+    f: c => `<label>Uno por línea: Título | Detalle<textarea name="pagos" style="min-height:120px">${esc(lines(c.pagos.map(normPago), p => `${p.t} | ${p.d}`))}</textarea></label>`,
+    g: (fd, L) => ({ pagos: L('pagos').map(pair) }) },
+  turnos: { t: 'turnos',
+    f: c => `<label>Turnos máximos por día<input name="max" type="number" min="1" max="20" value="${c.max}"></label><label>Días cerrados</label><div class="chk">${DIAS.map((d, i) => `<label><input type="checkbox" name="cer" value="${i}" ${c.cerrados.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`,
+    g: fd => ({ max: Math.max(1, +fd.get('max') || 5), cerrados: fd.getAll('cer').map(Number) }) },
+  nosotros: { t: 'quiénes somos',
+    f: c => `<label>Foto</label><div class="wk" id="fotoRow" data-fb="media/papa.jpg" data-img="${esc(c.foto || '')}"><div class="th" style="background-image:url('${esc(c.foto || 'media/papa.jpg')}')"></div><div class="fl"><div class="acts"><label class="btn ghost sm up">📷 Cambiar foto<input type="file" accept="image/*" hidden></label><button type="button" class="btn ghost sm rm-img">Usar la original</button></div></div></div>
+  <label>Nombre bajo la foto (Nombre | Cargo)<input name="firma" value="${esc(c.firma || D.firma)}"></label>
+  <label>Descripción<textarea name="nosotros" style="min-height:220px">${esc(c.nosotros)}</textarea></label>`,
+    g: fd => ({ nosotros: fd.get('nosotros'), firma: fd.get('firma').trim(), foto: $('#fotoRow').dataset.img || '' }) },
+  hacemos: { t: 'qué hacemos',
+    f: c => `<label>Una cosa por línea<textarea name="hacemos" style="min-height:180px">${esc(c.hacemos.join('\n'))}</textarea></label>`,
+    g: (fd, L) => ({ hacemos: L('hacemos') }) },
+  como: { t: 'cómo trabajamos',
+    f: c => `<label>Título | Descripción, uno por línea<textarea name="como" style="min-height:150px">${esc(lines(c.como, x => `${x.t} | ${x.d}`))}</textarea></label>`,
+    g: (fd, L) => ({ como: L('como').map(pair) }) }
+};
 document.addEventListener('click', e => {
-  if (!e.target.closest('[data-edit]')) return; const c = S.cfg;
-  sheet(`<h3>Editar contenido</h3><form class="f" id="ef">
-  <label>Promos (una por línea: Título | Descripción)<textarea name="promos">${esc(lines(c.promos, p => `${p.t} | ${p.d}`))}</textarea></label>
-  <label>Trabajos (Título | Descripción | URL de foto opcional)<textarea name="trabajos">${esc(lines(c.trabajos, w => `${w.t} | ${w.d}${w.img ? ' | ' + w.img : ''}`))}</textarea></label>
-  <label>Horarios (uno por línea)<textarea name="horarios">${esc(c.horarios.join('\n'))}</textarea></label>
-  <label>Texto de "Quiénes somos"<textarea name="nosotros" style="min-height:140px">${esc(c.nosotros)}</textarea></label>
-  <label>Turnos máximos por día<input name="max" type="number" min="1" max="20" value="${c.max}"></label>
-  <label>Días cerrados</label><div class="chk">${['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((d, i) => `<label><input type="checkbox" name="cer" value="${i}" ${c.cerrados.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>
-  <button class="btn blue">Guardar</button></form>`);
+  const btn = e.target.closest('[data-edit]'), sec = btn && SEC[btn.dataset.edit]; if (!sec || !S.admin) return; const c = S.cfg;
+  sheet(`<h3>Editar ${sec.t}</h3><form class="f" id="ef">${sec.f(c)}<button class="btn blue">Guardar</button></form>`);
+  $('#addWk')?.addEventListener('click', () => { $('#wk').insertAdjacentHTML('beforeend', workRow({ t: '', d: '', img: '' })); });
+  $('#ef').addEventListener('click', e => {
+    const row = e.target.closest('.wk'); if (!row) return;
+    if (e.target.closest('.del')) row.remove();
+    if (e.target.closest('.rm-img')) setThumb(row, '');
+  });
+  $('#ef').addEventListener('change', async e => {
+    if (!e.target.matches('input[type=file]') || !e.target.files[0]) return;
+    const row = e.target.closest('.wk');
+    try { setThumb(row, await shrink(e.target.files[0])); toast('Foto cargada. Tocá Guardar para publicarla'); }
+    catch { toast('No se pudo leer esa foto. Probá con un JPG o PNG'); }
+    e.target.value = '';
+  });
   $('#ef').onsubmit = async ev => {
     ev.preventDefault(); const fd = new FormData(ev.target), L = k => fd.get(k).split('\n').map(s => s.trim()).filter(Boolean);
-    c.promos = L('promos').map(l => { const [t, d] = l.split('|').map(s => s.trim()); return { t, d: d || '' }; });
-    c.trabajos = L('trabajos').map(l => { const [t, d, img] = l.split('|').map(s => s.trim()); return { t, d: d || '', img: img || '' }; });
-    c.horarios = L('horarios'); c.nosotros = fd.get('nosotros'); c.max = Math.max(1, +fd.get('max') || 5); c.cerrados = fd.getAll('cer').map(Number);
-    await saveCfg(); closeSheet(); toast('Cambios guardados');
+    const next = { ...c, ...sec.g(fd, L) };
+    if (new Blob([JSON.stringify(next)]).size > 900000) { toast('Las fotos pesan demasiado: quitá alguna o borrá trabajos viejos'); return; }
+    try { S.cfg = next; await saveCfg(); closeSheet(); toast('Cambios guardados'); }
+    catch (err) { console.error(err); toast('No se pudo guardar. Revisá la conexión o las reglas de Firestore'); }
   };
 });
 
-go(); init();
+go();
+init().catch(e => { console.error(e); render(); });
+if (fbError) setTimeout(() => toast('Firebase no cargó: modo demo'), 800);
