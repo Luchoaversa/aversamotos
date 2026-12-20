@@ -4,27 +4,46 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Taller de Motos</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">
-<meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect width=%27100%27 height=%27100%27 rx=%2722%27 fill=%27%23e11d2e%27/%3E%3Ctext x=%2750%27 y=%2774%27 font-size=%2770%27 font-weight=%27900%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27Impact,sans-serif%27%3EA%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#0b0b0c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+<!-- ACCESO: usuario y contraseña -->
+<div id="authScreen" hidden>
+  <div class="auth-box">
+    <div class="auth-brand"><img class="logo" src="media/logo.png" alt=""><span id="authBrand">TALLER</span></div>
+    <h1 id="authTitle">Tus turnos.<br>Tu moto.</h1>
+    <p class="mut" id="authSub">Iniciá sesión para sacar y ver tus turnos.</p>
+    <form class="f" id="authForm">
+      <label id="authNameWrap" hidden>Nombre<input id="authName" autocomplete="name" placeholder="Tu nombre"></label>
+      <label>Correo electrónico<input id="authEmail" type="email" required autocomplete="email" placeholder="tu@email.com"></label>
+      <label>Contraseña<span class="pw"><input id="authPass" type="password" required minlength="6" autocomplete="current-password" placeholder="Mínimo 6 caracteres"><button type="button" id="togglePass" aria-label="Mostrar contraseña">👁️</button></span></label>
+      <p class="err" id="authErr" role="alert"></p>
+      <button class="btn blue" id="authSubmit">Iniciar sesión</button>
+      <button type="button" class="link" id="authForgot">¿Olvidaste tu contraseña?</button>
+      <button type="button" class="link" id="authToggle">¿No tenés cuenta? Registrate acá</button>
+    </form>
+  </div>
+</div>
 
 <div class="adminstrip" id="adminStrip" hidden>Modo administrador <button id="logoutBtn">Salir</button></div>
 
 <header class="top">
   <button class="burger" id="burger" aria-label="Abrir menú"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
-  <a class="brand" href="#inicio"><span class="bolt">⚡</span><span id="brandName">TALLER</span></a>
+  <a class="brand" href="#inicio"><img class="logo" src="media/logo.png" alt=""><span id="brandName">TALLER</span></a>
   <nav id="nav">
     <button class="close" id="closeNav" aria-label="Cerrar">✕</button>
     <a href="#inicio" data-v="inicio">Inicio</a>
     <a href="#turnos" data-v="turnos">Turnos</a>
     <a href="#presupuestos" data-v="presupuestos">Presupuestos</a>
     <a href="#nosotros" data-v="nosotros">Quiénes somos</a>
-    <a href="#" id="igLink" target="_blank" rel="noopener" class="ig">Instagram ↗</a>
+    <span class="who" id="who"></span>
+    <a href="#" id="navLogout" class="adminlink">Cerrar sesión</a>
   </nav>
 </header>
 <div class="scrim" id="scrim"></div>
@@ -37,10 +56,87 @@
       <h1>Tu moto,<br><em>lista en el día.</em></h1>
       <p class="lead">Reservá tu turno online, calculá tu presupuesto y retirala el mismo día.</p>
       <div class="row"><a class="btn blue" href="#turnos">Sacar turno</a><a class="btn white" href="#presupuestos">Calcular presupuesto</a></div>
+      <img class="hero-logo" src="media/logo.png" alt="Aversa Motos, taller mecánico desde el 92">
     </div>
 
     <div class="wrap">
-      <div class="head"><h2>Promos</h2><button class="btn ghost sm adm" data-edit hidden>✎ Editar contenido</button></div>
+      <div class="pay"><div class="head"><h2>Pagás como quieras</h2><button class="btn ghost sm adm" data-edit="pagos" hidden>✎ Editar</button></div><p>Trabajamos con todos los medios de pago.</p><ul class="pagos" id="pagos"></ul></div>
+
+      <div class="head"><h2>Promos</h2><button class="btn ghost sm adm" data-edit="promos" hidden>✎ Editar</button></div>
       <div class="promos" id="promos"></div>
 
-      <h2>Trabajos recientes</h2>
+      <div class="head"><h2>Trabajos recientes</h2><button class="btn ghost sm adm" data-edit="trabajos" hidden>✎ Editar</button></div>
+      <div class="works" id="works"></div>
+
+      <div class="split">
+        <div class="card hrs"><div class="head"><h2>Horarios</h2><button class="btn ghost sm adm" data-edit="horarios" hidden>✎ Editar</button></div><ul class="hours" id="hours"></ul></div>
+        <div class="card"><h2>Dónde estamos</h2><p class="mut" id="addr"></p><div class="map" id="map1"></div><a class="btn blue" id="igBtn" target="_blank" rel="noopener"><svg class="ig-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>Seguinos en Instagram</a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TURNOS -->
+  <section class="view" id="v-turnos">
+    <div class="wrap">
+      <div class="head"><h2>Turnos</h2><button class="btn ghost sm adm" data-edit="turnos" hidden>✎ Editar cupos y días</button></div>
+      <p class="mut" id="turnosInfo"></p>
+      <div class="chips" id="months"></div>
+      <div class="cal"><div class="dow"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="grid" id="grid"></div></div>
+      <div class="legend"><i class="l-free"></i>Libre <i class="l-part"></i>Con turnos <i class="l-full"></i>Completo <i class="l-mine"></i>Tu turno</div>
+      <h3 id="listTitle">Mis turnos</h3>
+      <div class="list" id="turnoList"></div>
+    </div>
+  </section>
+
+  <!-- PRESUPUESTOS -->
+  <section class="view" id="v-presupuestos">
+    <div class="wrap">
+      <h2>Presupuestos</h2>
+      <div class="card glow">
+        <h3>¿Qué le pasa a tu moto?</h3>
+        <p class="mut">Tocá los síntomas que notás y te damos un estimado al instante.</p>
+        <div class="sym" id="sym"></div>
+        <div class="total" id="total"></div>
+      </div>
+      <div class="head"><h3>Lista de precios</h3><button class="btn ghost sm adm" id="addSrv" hidden>+ Agregar</button></div>
+      <div class="prices" id="prices"></div>
+      <p class="mut small">Los valores son mano de obra y pueden variar según repuestos y modelo.</p>
+    </div>
+  </section>
+
+  <!-- QUIÉNES SOMOS -->
+  <section class="view" id="v-nosotros">
+    <div class="wrap">
+      <div class="head"><h2>Quiénes somos</h2><button class="btn ghost sm adm" data-edit="nosotros" hidden>✎ Editar foto y texto</button></div>
+      <div class="about">
+        <div class="photos" id="photos"></div>
+        <div class="aside">
+          <div class="card"><p id="about"></p></div>
+          <div class="card"><div class="head"><h3>Qué hacemos</h3><button class="btn ghost sm adm" data-edit="hacemos" hidden>✎ Editar</button></div>
+            <ul class="srv" id="srvList"></ul>
+          </div>
+        </div>
+      </div>
+      <div class="head adm" hidden style="margin-top:28px"><span class="mut small">Bloques "Cómo trabajamos"</span><button class="btn ghost sm adm" data-edit="como" hidden>✎ Editar</button></div>
+      <div class="how" id="how"></div>
+      <div class="card visit">
+        <div><h3>Visitanos</h3><p class="mut" id="addr2"></p></div>
+        <div class="row"><a class="btn blue" id="goBtn" target="_blank" rel="noopener">Cómo llegar</a><a class="btn white" id="waBtn2" target="_blank" rel="noopener">Escribinos por WhatsApp</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer><a class="ig-foot" id="igLink" href="#" target="_blank" rel="noopener"><svg class="ig-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>Seguinos en Instagram</a><span id="foot"></span></footer>
+
+<a class="wa" id="waBubble" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M16 3a13 13 0 0 0-11 19.8L3 29l6.4-2A13 13 0 1 0 16 3zm0 2.4a10.6 10.6 0 1 1-5.6 19.6l-.4-.2-3.800 1.200 1.200-3.700-.3-.4A10.600 10.600 0 0 1 16 5.400zm-4 5.300c-.3 0-.7.100-1 .5-.4.400-1.300 1.300-1.300 3.100s1.400 3.600 1.500 3.800c.2.300 2.600 4.100 6.400 5.600 3.100 1.200 3.800 1 4.400.9.700-.1 2.200-.9 2.500-1.800.3-.9.300-1.600.2-1.800-.1-.2-.4-.3-.8-.5-.4-.2-2.200-1.100-2.600-1.200-.3-.1-.6-.2-.8.200-.2.400-1 1.200-1.200 1.500-.2.200-.4.300-.8.100-.4-.2-1.600-.6-3-1.900-1.100-1-1.900-2.200-2.100-2.600-.2-.4 0-.6.200-.8l.6-.7c.2-.2.200-.4.400-.6.100-.3.100-.5 0-.7l-1.200-2.900c-.3-.7-.6-.6-.8-.6z"/></svg></a>
+
+<div class="overlay" id="overlay"><div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
