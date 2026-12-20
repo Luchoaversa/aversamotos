@@ -157,8 +157,7 @@ nav a.adminlink{border:1px dashed #5a2226;color:var(--blue2)}
 .lock{color:#fff;border-color:#5a2226}
 
 /* acceso */
-body:not(.authed)>*:not(#authScreen):not(.toast):not(script){display:none!important}
-#authScreen{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(60% 50% at 70% 10%,rgba(225,29,46,.32),transparent 70%),var(--bg)}
+#authScreen{position:fixed;inset:0;z-index:250;overflow:auto;display:grid;place-items:center;padding:24px;background:radial-gradient(60% 50% at 70% 10%,rgba(225,29,46,.32),transparent 70%),var(--bg)}
 .auth-box{width:min(420px,100%)}
 .auth-brand{font:800 1.5rem 'Big Shoulders Display';letter-spacing:1px;margin-bottom:26px}
 .auth-box h1{font-size:clamp(2.6rem,12vw,4rem);margin-bottom:10px}
@@ -229,3 +228,27 @@ footer{display:flex;flex-direction:column;align-items:center}
 .card .head{margin-bottom:6px}
 .card .head h2,.card .head h3,.pay .head h2{margin-bottom:0}
 .pay .head{align-items:flex-start}
+/* editor de síntomas */
+.sye{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
+.sye summary{padding:12px 14px;font-weight:600;cursor:pointer}
+.syb{padding:0 14px 14px;display:grid;gap:8px}
+.syh{display:flex;gap:8px;align-items:center}
+.f .syh .syi{width:64px;flex:none;text-align:center}
+.f .syo{display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:10px;color:#fff;font-size:.9rem}
+.f .syo select{width:auto;padding:8px}
+
+/* acceso como ventana: se pide solo al reservar */
+.auth-box{position:relative}
+.auth-x{position:absolute;top:-4px;right:0;width:40px;height:40px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.login-box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:14px;display:grid;gap:12px}
+.login-box .btn{width:100%}
+
+.sy[disabled]{opacity:.45;cursor:default}
+
+.f .syo input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--blue)}
+
+.f .syo .syp{width:130px;flex:none}
+
+/* editor de síntomas: nombre + desde/hasta */
+.syr{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px;display:grid;gap:10px}
+.syp2{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
